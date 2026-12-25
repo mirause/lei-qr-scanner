@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QR Code 掃描器（完整範例）</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#2563eb">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <script src="https://unpkg.com/html5-qrcode"></script>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: #f5f7fa;
+      display: flex;
+      justify-content: center;
+    }
+    .card {
+      width: 100%;
+      max-width: 420px;
+      background: #fff;
+      padding: 20px;
+      border-radius: 12px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.08);
+    }
+    h2 { margin: 0 0 12px; font-size: 1.25rem; text-align: center; }
+    #reader {
+      width: 100%;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #111;
+      min-height: 240px;
+    }
+    .controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    button, .file-btn {
+      padding: 10px 12px;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      cursor: pointer;
+      background: #2563eb;
+      color: #fff;
+      text-align: center;
+      transition: opacity 0.15s;
+    }
+    button:disabled { background: #cbd5e1; cursor: not-allowed; }
+    button.secondary { background: #475569; }
+    button.danger { background: #dc2626; }
+    .file-btn {
+      display: block;
+      width: 100%;
+      margin-top: 8px;
+      background: #059669;
+    }
+    #fileInput { display: none; }
+    .status {
+      margin-top: 12px;
+      font-size: 0.85rem;
+      color: #475569;
+    }
+    .result-box {
+      margin-top: 8px;
+      padding: 12px;
+      background: #f1f5f9;
+      border-radius: 8px;
+      word-break: break-all;
+      font-size: 0.95rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>QR Code 掃描器</h2>
+
+    <div id="reader"></div>
+
+    <div class="controls">
+      <button id="btnStart">開始掃描</button>
+      <button id="btnStop" class="danger" disabled>停止掃描</button>
+      <button id="btnPause" class="secondary" disabled>暫停</button>
+      <button id="btnSwitch" class="secondary" disabled>切換鏡頭</button>
+    </div>
+
+    <label class="file-btn" for="fileInput">上傳圖片辨識 QR Code</label>
+    <input type="file" id="fileInput" accept="image/*" />
+
+    <div class="status" id="status">狀態：待命中</div>
+    <div class="result-box" id="result">掃描結果會顯示在這裡</div>
+  </div>
+
+  <script>
+    const html5QrCode = new Html5Qrcode("reader");
+
+    const btnStart = document.getElementById("btnStart");
+    const btnStop = document.getElementById("btnStop");
+    const btnPause = document.getElementById("btnPause");
+    const btnSwitch = document.getElementById("btnSwitch");
+    const fileInput = document.getElementById("fileInput");
+    const statusEl = document.getElementById("status");
+    const resultEl = document.getElementById("result");
+
+    let isRunning = false;
+    let isPaused = false;
+    let cameras = [];
+    let currentCameraIndex = 0;
+
+    const scanConfig = { fps: 10, qrbox: { width: 220, height: 220 } };
+
+    function updateUI() {
+      btnStart.disabled = isRunning;
+      btnStop.disabled = !isRunning;
+      btnPause.disabled = !isRunning;
+      btnPause.textContent = isPaused ? "繼續" : "暫停";
+      btnSwitch.disabled = !isRunning || cameras.length < 2;
+    }
+
+    function setStatus(text) {
+      statusEl.textContent = "狀態：" + text;
+    }
+
+    function onScanSuccess(decodedText) {
+      resultEl.textContent = decodedText;
+      setStatus("掃描成功！");
+      // 若希望掃到就自動暫停，可取消下一行註解：
+      // pauseScan();
+    }
+
+    async function loadCameras() {
+      cameras = await Html5Qrcode.getCameras();
+      if (!cameras.length) {
+        throw new Error("找不到可用的攝影機");
+      }
+      // 優先選擇名稱包含 back / rear / environment 的後鏡頭
+      const backIndex = cameras.findIndex(c =>
+        /back|rear|environment/i.test(c.label)
+      );
+      if (backIndex !== -1) {
+        currentCameraIndex = backIndex;
+      }
+    }
+
+    async function startScan() {
+      try {
+        if (!cameras.length) {
+          await loadCameras();
+        }
+        const cameraId = cameras[currentCameraIndex].id;
+        await html5QrCode.start(cameraId, scanConfig, onScanSuccess, () => {});
+        isRunning = true;
+        isPaused = false;
+        setStatus(`掃描中（${cameras[currentCameraIndex].label || "鏡頭 " + (currentCameraIndex + 1)}）`);
+        updateUI();
+      } catch (err) {
+        setStatus("啟動失敗：" + err.message);
+      }
+    }
+
+    async function stopScan() {
+      if (!isRunning) return;
+      try {
+        await html5QrCode.stop();
+        html5QrCode.clear();
+        isRunning = false;
+        isPaused = false;
+        setStatus("已停止");
+        updateUI();
+      } catch (err) {
+        setStatus("停止失敗：" + err.message);
+      }
+    }
+
+    function pauseScan() {
+      if (!isRunning) return;
+      if (!isPaused) {
+        html5QrCode.pause(true); // true 表示同時凍結畫面
+        isPaused = true;
+        setStatus("已暫停");
+      } else {
+        html5QrCode.resume();
+        isPaused = false;
+        setStatus("掃描中");
+      }
+      updateUI();
+    }
+
+    async function switchCamera() {
+      if (!isRunning || cameras.length < 2) return;
+      try {
+        await html5QrCode.stop();
+        isPaused = false;
+        currentCameraIndex = (currentCameraIndex + 1) % cameras.length;
+        const cameraId = cameras[currentCameraIndex].id;
+        await html5QrCode.start(cameraId, scanConfig, onScanSuccess, () => {});
+        setStatus(`已切換至：${cameras[currentCameraIndex].label || "鏡頭 " + (currentCameraIndex + 1)}`);
+        updateUI();
+      } catch (err) {
+        setStatus("切換鏡頭失敗：" + err.message);
+      }
+    }
+
+    async function scanImageFile(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      // 若相機正在運作，先停止以免衝突
+      if (isRunning) {
+        await stopScan();
+      }
+
+      try {
+        setStatus("圖片辨識中...");
+        const decodedText = await html5QrCode.scanFile(file, true);
+        resultEl.textContent = decodedText;
+        setStatus("圖片辨識成功！");
+      } catch (err) {
+        resultEl.textContent = "無法辨識圖片中的 QR Code";
+        setStatus("圖片辨識失敗");
+      } finally {
+        fileInput.value = ""; // 允許重複選擇同一張圖片
+      }
+    }
+
+    btnStart.addEventListener("click", startScan);
+    btnStop.addEventListener("click", stopScan);
+    btnPause.addEventListener("click", pauseScan);
+    btnSwitch.addEventListener("click", switchCamera);
+    fileInput.addEventListener("change", scanImageFile);
+  </script>
+<script>if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js');}</script>
+</body>
+</html>
