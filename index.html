@@ -125,8 +125,24 @@
       statusEl.textContent = "狀態：" + text;
     }
 
+    function showResult(text) {
+      const url = /^https?:\/\/\S+$/i.test(text.trim()) ? text.trim() : (/^www\.\S+$/i.test(text.trim()) ? 'https://' + text.trim() : null);
+      if (url) {
+        resultEl.innerHTML = '';
+        const a = document.createElement('a');
+        a.href = url; a.textContent = text; a.target = '_blank'; a.rel = 'noopener';
+        a.style.cssText = 'color:#2563eb;text-decoration:underline;word-break:break-all;font-size:18px';
+        resultEl.appendChild(a);
+        const tip = document.createElement('div');
+        tip.textContent = '👆 點上面連結開啟';
+        tip.style.cssText = 'margin-top:8px;color:#16a34a;font-weight:bold';
+        resultEl.appendChild(tip);
+      } else {
+        resultEl.textContent = text;
+      }
+    }
     function onScanSuccess(decodedText) {
-      resultEl.textContent = decodedText;
+      showResult(decodedText);
       setStatus("掃描成功！");
       // 若希望掃到就自動暫停，可取消下一行註解：
       // pauseScan();
@@ -217,7 +233,7 @@
       try {
         setStatus("圖片辨識中...");
         const decodedText = await html5QrCode.scanFile(file, true);
-        resultEl.textContent = decodedText;
+        showResult(decodedText);
         setStatus("圖片辨識成功！");
       } catch (err) {
         resultEl.textContent = "無法辨識圖片中的 QR Code";
